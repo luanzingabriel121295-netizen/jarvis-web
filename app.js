@@ -109,8 +109,7 @@ $("auth").addEventListener("submit",async e=>{
   } catch(err) { $("authError").textContent=err.message || "Não foi possível entrar."; }
   finally { $("authButton").disabled=false; }
 });
-let recognition;
-function stopVoice() { if (recognition) { recognition.abort(); recognition=null; } }
+function stopVoice() { closeRecording(); }
 $("logout").onclick=()=>{
   unlocked=false; stopVoice(); disconnectBridge();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
@@ -166,15 +165,12 @@ document.querySelectorAll("[data-scene]").forEach(button => {
 });
 function normalize(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); }
 function normalizeCommand(input) {
-  return normalize(input).replace(/^\s*(jarvis|jarvi|jarviz|jarves|jervis|javis)\b/, "jarvis");
+  return normalize(input).replace(/^\s*(jarvis|jarvi|jarviz|jarves|jervis|javis)\b[\s,.:!-]*/, "");
 }
 async function command(input) {
   if (!unlocked) return;
   const text = normalizeCommand(input);
-  if (!/^jarvis\b/.test(text)) {
-    $("status").textContent = "Comece com Jarvis. Exemplo: Jarvis, deixe a sala verde.";
-    return;
-  }
+  if (!text) { $("status").textContent = "Diga uma ação, como sala verde."; return; }
   if (bridge) {
     try {
       const data = await bridgeRequest("/v1/command", {text});
@@ -184,7 +180,6 @@ async function command(input) {
     return;
   }
   const s=text;
-  if (!s.startsWith("jarvis")) { $("status").textContent="Comece com Jarvis."; return; }
   const targets=lights.filter(l=>s.includes(normalize(l.name)) || s.includes("todas"));
   const color=Object.entries(colors).find(([name])=>s.includes(name) || (name.endsWith("a") && s.includes(name.slice(0,-1))));
   const off=/apagu|deslig/.test(s), on=/acend|\blig/.test(s), percent=s.match(/(\d{1,3})\s*(?:%|por cento)/);
@@ -203,28 +198,68 @@ async function command(input) {
   }
 }
 $("commandForm").onsubmit=e=>{e.preventDefault();command($("command").value);$("command").value="";};
-$("mic").onclick=()=>{
-  const Speech=window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Speech) { $("status").textContent="Este navegador não oferece reconhecimento de voz. Use o campo de texto."; return; }
-  if (recognition) { stopVoice(); $("mic").textContent="Falar com JARVIS"; return; }
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
-  recognition=new Speech(); recognition.lang="pt-BR"; recognition.interimResults=false;
-  recognition.maxAlternatives=5;
-  recognition.onresult=e=>{
-    const result=e.results[e.resultIndex || 0];
-    const alternatives=Array.from(result, item=>item.transcript);
-    const transcript=alternatives.find(t=>/^jarvis\b/.test(normalizeCommand(t))) || alternatives[0];
-    $("command").value=transcript;
-    $("status").textContent="Ouvi: " + transcript;
-    command(transcript);
-  };
-  recognition.onerror=e=>{
-    $("status").textContent="Voz indisponível (" + e.error + "). Use o microfone do teclado no campo de comando.";
-    $("command").focus();
-  };
-  recognition.onend=()=>{recognition=null;$("mic").textContent="Falar com JARVIS";};
-  try { recognition.start(); $("mic").textContent="Parar microfone"; $("status").textContent="Ouvindo…"; }
-  catch { recognition=null; $("status").textContent="Microfone indisponível."; }
+let recording = null;
+function closeRecording() {
+  if (!recording) return null;
+  const r=recording; recording=null;
+  clearTimeout(r.timer);
+  r.processor.disconnect(); r.source.disconnect();
+  r.stream.getTracks().forEach(t=>t.stop());
+  r.context.close().catch(()=>{});
+  $("mic").textContent="Falar com JARVIS";
+  return r;
+}
+function pcm16(chunks, rate) {
+  const length=chunks.reduce((n,c)=>n+c.length,0);
+  const samples=new Float32Array(length);
+  let offset=0;
+  for (const chunk of chunks) { samples.set(chunk,offset); offset+=chunk.length; }
+  const out=new Int16Array(Math.floor(length*16000/rate));
+  for (let i=0;i<out.length;i++) {
+    const a=Math.floor(i*rate/16000), b=Math.max(a+1,Math.floor((i+1)*rate/16000));
+    let sum=0; for (let j=a;j<b && j<length;j++) sum+=samples[j];
+    out[i]=Math.max(-32768,Math.min(32767,Math.round(sum/(b-a)*32767)));
+  }
+  return out.buffer;
+}
+async function finishRecording() {
+  const r=closeRecording(); if (!r) return;
+  const audio=pcm16(r.chunks,r.context.sampleRate);
+  $("status").textContent="Reconhecendo no computador…";
+  try {
+    const response=await fetch(bridge.url+"/v1/transcribe",{
+      method:"POST",headers:{"Authorization":"Bearer "+bridge.token,"Content-Type":"application/octet-stream"},
+      body:audio,cache:"no-store",redirect:"error"
+    });
+    const data=await response.json();
+    if (!response.ok || !data.text) throw new Error(data.error || "Não entendi a fala.");
+    $("command").value=data.text;
+    await command(data.text);
+  } catch(err) { $("status").textContent=err.message || "Falha no reconhecimento."; }
+}
+$("mic").onclick=async ()=>{
+  if (recording) { await finishRecording(); return; }
+  if (!bridge) { $("status").textContent="Conecte ao MARK para usar a voz local."; return; }
+  let stream,context;
+  try {
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true},video:false});
+    const AudioContextClass=window.AudioContext || window.webkitAudioContext;
+    context=new AudioContextClass(); await context.resume();
+    const source=context.createMediaStreamSource(stream);
+    const processor=context.createScriptProcessor(4096,1,1);
+    const chunks=[];
+    processor.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    source.connect(processor); processor.connect(context.destination);
+    recording={stream,context,source,processor,chunks,timer:setTimeout(finishRecording,10000)};
+    $("mic").textContent="Concluir fala";
+    $("status").textContent="Ouvindo. Toque em Concluir fala quando terminar.";
+  } catch {
+    if (stream) stream.getTracks().forEach(t=>t.stop());
+    if (context) context.close().catch(()=>{});
+    $("status").textContent="Permita o microfone nos ajustes do Safari.";
+  }
 };
+window.addEventListener("pagehide",closeRecording);
 setupLogin();
 if ("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("./sw.js").catch(()=>{});
