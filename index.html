@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08111d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>JARVIS</title>
+</head>
+<body>
+  <main>
+    <header><span class="brand">JARVIS</span><button id="logout" hidden>Sair</button></header>
+    <section id="login" class="panel">
+      <div class="orb" aria-hidden="true"></div>
+      <h1 id="heading">Acesso ao sistema</h1>
+      <p>Conta local neste dispositivo.</p>
+      <form id="auth">
+        <label>Usuário<input id="user" required autocomplete="username" autocapitalize="none"></label>
+        <label>Senha<input id="password" type="password" minlength="8" required autocomplete="current-password"></label>
+        <button id="authButton">Entrar</button>
+      </form>
+      <p id="authError" role="alert"></p>
+      <div id="demoAccess" hidden>
+        <p>O acesso protegido precisa de HTTPS. Neste teste, você pode entrar sem criar senha.</p>
+        <button id="demoButton" type="button">Entrar no modo de teste</button>
+      </div>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="panel hero"><div class="orb" aria-hidden="true"></div><div><h1>Assistente</h1>
+        <p id="status" role="status">Luzes simuladas prontas.</p></div></div>
+      <h2>Iluminação</h2>
+      <div class="panel">
+        <h2>Cenas rápidas</h2>
+        <div class="controls">
+          <button type="button" data-scene="relax">Relaxar</button>
+          <button type="button" data-scene="focus">Estudar</button>
+          <button type="button" data-scene="night">Noturno</button>
+          <button type="button" data-scene="off">Apagar tudo</button>
+        </div>
+      </div>
+      <div id="lights"></div>
+      <section class="panel">
+        <h2>Comando</h2>
+        <form id="commandForm">
+          <label for="command">Digite seu comando</label>
+          <input id="command" placeholder="Jarvis, acenda a luz da sala" required>
+          <button>Enviar</button>
+        </form>
+        <button id="mic" type="button">Falar com JARVIS</button>
+        <p>Exemplo · Jarvis, coloque a luz da sala azul.</p>
+      </section>
+    </section>
+    <footer>Protótipo local · sem dispositivos reais</footer>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>

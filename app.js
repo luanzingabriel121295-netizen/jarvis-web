@@ -1,0 +1,137 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const key = "jarvis.local.account.v1";
+const lights = ["Sala","Quarto","Cozinha"].map(name => ({name,on:false,color:"#249dff",brightness:100}));
+const hex = bytes => Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+const unhex = s => new Uint8Array(s.match(/../g).map(v=>parseInt(v,16)));
+async function derive(password,salt) {
+  const material = await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+  return hex(new Uint8Array(await crypto.subtle.deriveBits(
+    {name:"PBKDF2",salt,iterations:210000,hash:"SHA-256"},material,256)));
+}
+function account() {
+  try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
+}
+function setupLogin() {
+  const protectedContext = window.isSecureContext && !!window.crypto?.subtle;
+  $("auth").hidden = !protectedContext;
+  $("demoAccess").hidden = protectedContext;
+  if (!protectedContext) {
+    $("heading").textContent = "Acesso de teste";
+    return;
+  }
+  const exists = !!account();
+  $("heading").textContent = exists ? "Acesso ao sistema" : "Crie sua conta";
+  $("authButton").textContent = exists ? "Entrar" : "Criar conta";
+  $("password").autocomplete = exists ? "current-password" : "new-password";
+}
+let unlocked = false;
+function enterDashboard() {
+  unlocked = true;
+  $("password").value = ""; $("authError").textContent = "";
+  $("login").hidden = true; $("dashboard").hidden = false; $("logout").hidden = false;
+  render();
+}
+$("demoButton").onclick = () => {
+  if (window.isSecureContext && window.crypto?.subtle) return;
+  enterDashboard();
+  $("status").textContent = "Modo de teste ativo. Nenhuma senha foi salva.";
+};
+$("auth").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const user = $("user").value.trim(), password = $("password").value;
+  if (!user || password.length < 8) { $("authError").textContent="Use um nome e senha de 8 caracteres ou mais."; return; }
+  $("authButton").disabled=true;
+  try {
+    if (!crypto.subtle) throw new Error("Abra o app por HTTPS para proteger a senha.");
+    const record=account();
+    if (!record) {
+      const salt=crypto.getRandomValues(new Uint8Array(16));
+      localStorage.setItem(key,JSON.stringify({user,salt:hex(salt),hash:await derive(password,salt)}));
+    } else if (record.user!==user || await derive(password,unhex(record.salt))!==record.hash) {
+      $("authError").textContent="Usuário ou senha incorretos."; return;
+    }
+    enterDashboard();
+  } catch(err) { $("authError").textContent=err.message || "Não foi possível entrar."; }
+  finally { $("authButton").disabled=false; }
+});
+let recognition;
+function stopVoice() { if (recognition) { recognition.abort(); recognition=null; } }
+$("logout").onclick=()=>{
+  unlocked=false; stopVoice();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  $("login").hidden=false; $("dashboard").hidden=true; $("logout").hidden=true;
+  $("command").value=""; setupLogin();
+};
+const colors = {azul:"#249dff",verde:"#27d875",vermelha:"#ff3535",roxa:"#a35cff",amarela:"#ffcf36",branca:"#ffffff"};
+function render() {
+  $("lights").replaceChildren();
+  lights.forEach(light=>{
+    const card=document.createElement("section"); card.className="light";
+    card.innerHTML='<div class="light-head"><strong></strong><input type="checkbox" aria-label="Ligar luz"></div><div class="controls"><label>Cor<select></select></label><label>Brilho<input type="range" min="0" max="100"></label></div>';
+    card.querySelector("strong").textContent=light.name;
+    const toggle=card.querySelector("input[type=checkbox]"), select=card.querySelector("select"), range=card.querySelector("input[type=range]");
+    toggle.checked=light.on;
+    Object.entries(colors).forEach(([name,value])=>select.add(new Option(name,value)));
+    select.value=light.color; range.value=light.brightness;
+    toggle.onchange=()=>{light.on=toggle.checked;};
+    select.onchange=()=>{light.color=select.value;};
+    range.oninput=()=>{light.brightness=Number(range.value);};
+    $("lights").append(card);
+  });
+}
+const scenes = {
+  relax: {color:"#ffcf36", brightness:45, on:true, label:"Relaxar"},
+  focus: {color:"#ffffff", brightness:90, on:true, label:"Estudar"},
+  night: {color:"#a35cff", brightness:15, on:true, label:"Noturno"},
+  off: {color:"#249dff", brightness:0, on:false, label:"Apagar tudo"}
+};
+document.querySelectorAll("[data-scene]").forEach(button => {
+  button.onclick = () => {
+    if (!unlocked) return;
+    const scene = scenes[button.dataset.scene];
+    if (!scene) return;
+    lights.forEach(light => {
+      light.on = scene.on;
+      if (scene.on) { light.color = scene.color; light.brightness = scene.brightness; }
+    });
+    render();
+    $("status").textContent = "Cena aplicada · " + scene.label;
+  };
+});
+function normalize(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); }
+function command(input) {
+  if (!unlocked) return;
+  const s=normalize(input);
+  if (!s.startsWith("jarvis")) { $("status").textContent="Comece com Jarvis."; return; }
+  const targets=lights.filter(l=>s.includes(normalize(l.name)) || s.includes("todas"));
+  const color=Object.entries(colors).find(([name])=>s.includes(name) || (name.endsWith("a") && s.includes(name.slice(0,-1))));
+  const off=/apagu|deslig/.test(s), on=/acend|lig/.test(s), percent=s.match(/(\d{1,3})\s*%/);
+  if (!targets.length || !(off || on || color || percent)) { $("status").textContent="Diga a divisão e a ação desejada."; return; }
+  targets.forEach(l=>{
+    l.on=!off;
+    if (!off && color) l.color=color[1];
+    if (!off && percent) l.brightness=Math.min(100,Number(percent[1]));
+  });
+  render();
+  const reply=off?"Luzes apagadas.":"Comando aplicado às luzes simuladas.";
+  $("status").textContent=reply;
+  if ("speechSynthesis" in window) {
+    const speech=new SpeechSynthesisUtterance(reply); speech.lang="pt-BR";
+    speechSynthesis.cancel(); speechSynthesis.speak(speech);
+  }
+}
+$("commandForm").onsubmit=e=>{e.preventDefault();command($("command").value);$("command").value="";};
+$("mic").onclick=()=>{
+  const Speech=window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) { $("status").textContent="Este navegador não oferece reconhecimento de voz. Use o campo de texto."; return; }
+  if (recognition) { stopVoice(); $("mic").textContent="Falar com JARVIS"; return; }
+  recognition=new Speech(); recognition.lang="pt-BR"; recognition.interimResults=false;
+  recognition.onresult=e=>command(e.results[0][0].transcript);
+  recognition.onerror=()=>{$("status").textContent="Não foi possível ouvir. Confira a permissão do microfone.";};
+  recognition.onend=()=>{recognition=null;$("mic").textContent="Falar com JARVIS";};
+  try { recognition.start(); $("mic").textContent="Parar microfone"; $("status").textContent="Ouvindo…"; }
+  catch { recognition=null; $("status").textContent="Microfone indisponível."; }
+};
+setupLogin();
+if ("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("./sw.js").catch(()=>{});

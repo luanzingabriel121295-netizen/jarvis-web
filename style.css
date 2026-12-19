@@ -1,0 +1,23 @@
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#08111d;color:#e6f4ff;--accent:#65d9ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#132b40,#08111d 65%)}
+main{max-width:760px;margin:auto;padding:calc(18px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom))}
+header,.hero,.light-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{margin-bottom:22px}.brand{font-size:24px;letter-spacing:.32em;font-weight:300}
+.panel,.light{border:1px solid #294255;background:#101e2be8;border-radius:18px;padding:20px;margin:12px 0}
+#login{max-width:410px;margin:8vh auto 20px;text-align:center}
+h1,h2,p{margin:0 0 12px}h1{font-size:24px;font-weight:550}h2{font-size:19px;margin-top:18px}
+p,footer{color:#a9bed0;line-height:1.5;font-size:14px}
+form,label{display:grid;gap:9px;text-align:left}form{gap:14px;margin-top:16px}
+input,button,select{font:inherit;border:1px solid #355367;border-radius:10px;padding:12px;background:#142737;color:inherit;min-width:0}
+button{cursor:pointer;background:#19374a}button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
+button:disabled{opacity:.5;cursor:default}#authButton,#commandForm button{background:#136080;border-color:#3596b7}
+.orb{width:110px;aspect-ratio:1;flex-shrink:0;border-radius:50%;margin:4px auto 20px;position:relative;background:radial-gradient(circle,#e0ffff 0%,#57dfff 9%,#137aab 22%,#0d263d 42%,transparent 64%);box-shadow:0 0 24px #16bfff44}
+.orb:before,.orb:after{content:"";position:absolute;inset:12%;border:2px solid #67dcff;border-radius:50%;transform:rotate(-35deg) scaleY(.55)}
+.orb:after{inset:3%;transform:rotate(50deg) scaleY(.72);border-color:#4289b1}
+.hero .orb{width:72px;margin:0}.hero{justify-content:flex-start}.hero p{margin:0}
+.light-head{margin-bottom:10px}.light strong{font-size:17px}.light label{margin-top:12px}
+input[type=range]{padding:0;accent-color:var(--accent);width:100%}
+input[type=checkbox]{width:22px;height:22px;accent-color:#4ad3ff}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#mic{margin:12px 0;width:100%}#authError{color:#ffba9d;margin-top:10px}
+footer{text-align:center;margin-top:24px}[hidden]{display:none!important}
