@@ -26,6 +26,60 @@ function setupLogin() {
   $("password").autocomplete = exists ? "current-password" : "new-password";
 }
 let unlocked = false;
+let bridge = null;
+async function bridgeRequest(path, body) {
+  if (!bridge || !unlocked) throw new Error("Conecte ao MARK primeiro.");
+  const response = await fetch(bridge.url + path, {
+    method: body ? "POST" : "GET",
+    headers: {"Authorization":"Bearer " + bridge.token, "Content-Type":"application/json"},
+    body: body ? JSON.stringify(body) : undefined,
+    cache:"no-store", redirect:"error", signal:AbortSignal.timeout(10000)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Falha na conexão.");
+  return data;
+}
+function disconnectBridge() {
+  bridge = null;
+  $("pairToken").value = "";
+  $("disconnect").hidden = true;
+  $("pairForm").hidden = false;
+  $("connectionStatus").textContent = "Desconectado.";
+}
+$("pairForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const url = new URL($("endpoint").value);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".ts.net") || url.port ||
+        url.username || url.password || url.search || url.hash ||
+        url.pathname !== "/") throw new Error("Informe a origem HTTPS privada .ts.net da ponte.");
+    bridge = {url:url.origin, token:$("pairToken").value.trim()};
+    const data = await bridgeRequest("/v1/status");
+    syncLights(data.lights);
+    $("pairToken").value = "";
+    $("pairForm").hidden = true;
+    $("disconnect").hidden = false;
+    $("connectionStatus").textContent = "Conectado ao MARK.";
+  } catch (err) {
+    bridge = null;
+    $("connectionStatus").textContent = "Falha ao conectar. Confira o endereço, o código e a rede privada.";
+  }
+};
+$("disconnect").onclick = disconnectBridge;
+$("systemCheck").onclick = async () => {
+  try {
+    const data = await bridgeRequest("/v1/system");
+    $("connectionStatus").textContent = `MARK conectado · CPU ${data.cpu}% · RAM ${data.ram}%`;
+  } catch (err) { $("connectionStatus").textContent = err.message || "Falha na consulta."; }
+};
+function syncLights(values) {
+  if (!values) return;
+  lights.forEach(l => {
+    const v = values[normalize(l.name)];
+    if (v) { l.on=v.on; l.color=colors[v.color] || l.color; l.brightness=v.brightness; }
+  });
+  render();
+}
 function enterDashboard() {
   unlocked = true;
   $("password").value = ""; $("authError").textContent = "";
@@ -58,7 +112,7 @@ $("auth").addEventListener("submit",async e=>{
 let recognition;
 function stopVoice() { if (recognition) { recognition.abort(); recognition=null; } }
 $("logout").onclick=()=>{
-  unlocked=false; stopVoice();
+  unlocked=false; stopVoice(); disconnectBridge();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   $("login").hidden=false; $("dashboard").hidden=true; $("logout").hidden=true;
   $("command").value=""; setupLogin();
@@ -74,11 +128,22 @@ function render() {
     toggle.checked=light.on;
     Object.entries(colors).forEach(([name,value])=>select.add(new Option(name,value)));
     select.value=light.color; range.value=light.brightness;
-    toggle.onchange=()=>{light.on=toggle.checked;};
-    select.onchange=()=>{light.color=select.value;};
-    range.oninput=()=>{light.brightness=Number(range.value);};
+    toggle.onchange=()=>{light.on=toggle.checked; if (bridge) sendLight(light);};
+    select.onchange=()=>{light.color=select.value; if (bridge) sendLight(light);};
+    range.onchange=()=>{light.brightness=Number(range.value); if (bridge) sendLight(light);};
     $("lights").append(card);
   });
+}
+async function sendLight(light) {
+  const name = normalize(light.name);
+  const color = Object.entries(colors).find(([,value])=>value===light.color)?.[0] || "azul";
+  const text = light.on ? `Jarvis, coloque a luz de ${name} ${color} em ${light.brightness}%` :
+    `Jarvis, apague a luz de ${name}`;
+  try {
+    const data = await bridgeRequest("/v1/command",{text});
+    syncLights(data.lights);
+    $("status").textContent = data.result;
+  } catch { $("status").textContent = "Falha ao atualizar o MARK."; }
 }
 const scenes = {
   relax: {color:"#ffcf36", brightness:45, on:true, label:"Relaxar"},
@@ -100,8 +165,16 @@ document.querySelectorAll("[data-scene]").forEach(button => {
   };
 });
 function normalize(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); }
-function command(input) {
+async function command(input) {
   if (!unlocked) return;
+  if (bridge) {
+    try {
+      const data = await bridgeRequest("/v1/command", {text:input});
+      syncLights(data.lights);
+      $("status").textContent = data.result || "Comando enviado.";
+    } catch (err) { $("status").textContent = err.message || "Falha ao enviar."; }
+    return;
+  }
   const s=normalize(input);
   if (!s.startsWith("jarvis")) { $("status").textContent="Comece com Jarvis."; return; }
   const targets=lights.filter(l=>s.includes(normalize(l.name)) || s.includes("todas"));

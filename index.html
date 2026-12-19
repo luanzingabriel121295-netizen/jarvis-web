@@ -31,6 +31,18 @@
     <section id="dashboard" hidden>
       <div class="panel hero"><div class="orb" aria-hidden="true"></div><div><h1>Assistente</h1>
         <p id="status" role="status">Luzes simuladas prontas.</p></div></div>
+      <section class="panel">
+        <h2>Conectar ao MARK</h2>
+        <p>Use o endereço HTTPS privado da ponte no computador e o código de pareamento.</p>
+        <form id="pairForm">
+          <label>Endereço HTTPS<input id="endpoint" type="url" placeholder="https://seu-pc.sua-rede.ts.net" required></label>
+          <label>Código de pareamento<input id="pairToken" type="password" autocomplete="off" required></label>
+          <button>Conectar</button>
+        </form>
+        <button id="disconnect" hidden type="button">Desconectar</button>
+        <button id="systemCheck" type="button">Consultar CPU e RAM</button>
+        <p id="connectionStatus" role="status">Desconectado.</p>
+      </section>
       <h2>Iluminação</h2>
       <div class="panel">
         <h2>Cenas rápidas</h2>
@@ -53,7 +65,7 @@
         <p>Exemplo · Jarvis, coloque a luz da sala azul.</p>
       </section>
     </section>
-    <footer>Protótipo local · sem dispositivos reais</footer>
+    <footer>JARVIS Web · luzes simuladas</footer>
   </main>
   <script src="./app.js"></script>
 </body>
