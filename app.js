@@ -165,21 +165,29 @@ document.querySelectorAll("[data-scene]").forEach(button => {
   };
 });
 function normalize(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); }
+function normalizeCommand(input) {
+  return normalize(input).replace(/^\s*(jarvis|jarvi|jarviz|jarves|jervis|javis)\b/, "jarvis");
+}
 async function command(input) {
   if (!unlocked) return;
+  const text = normalizeCommand(input);
+  if (!/^jarvis\b/.test(text)) {
+    $("status").textContent = "Comece com Jarvis. Exemplo: Jarvis, deixe a sala verde.";
+    return;
+  }
   if (bridge) {
     try {
-      const data = await bridgeRequest("/v1/command", {text:input});
+      const data = await bridgeRequest("/v1/command", {text});
       syncLights(data.lights);
       $("status").textContent = data.result || "Comando enviado.";
     } catch (err) { $("status").textContent = err.message || "Falha ao enviar."; }
     return;
   }
-  const s=normalize(input);
+  const s=text;
   if (!s.startsWith("jarvis")) { $("status").textContent="Comece com Jarvis."; return; }
   const targets=lights.filter(l=>s.includes(normalize(l.name)) || s.includes("todas"));
   const color=Object.entries(colors).find(([name])=>s.includes(name) || (name.endsWith("a") && s.includes(name.slice(0,-1))));
-  const off=/apagu|deslig/.test(s), on=/acend|lig/.test(s), percent=s.match(/(\d{1,3})\s*%/);
+  const off=/apagu|deslig/.test(s), on=/acend|\blig/.test(s), percent=s.match(/(\d{1,3})\s*(?:%|por cento)/);
   if (!targets.length || !(off || on || color || percent)) { $("status").textContent="Diga a divisão e a ação desejada."; return; }
   targets.forEach(l=>{
     l.on=!off;
@@ -199,9 +207,21 @@ $("mic").onclick=()=>{
   const Speech=window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Speech) { $("status").textContent="Este navegador não oferece reconhecimento de voz. Use o campo de texto."; return; }
   if (recognition) { stopVoice(); $("mic").textContent="Falar com JARVIS"; return; }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
   recognition=new Speech(); recognition.lang="pt-BR"; recognition.interimResults=false;
-  recognition.onresult=e=>command(e.results[0][0].transcript);
-  recognition.onerror=()=>{$("status").textContent="Não foi possível ouvir. Confira a permissão do microfone.";};
+  recognition.maxAlternatives=5;
+  recognition.onresult=e=>{
+    const result=e.results[e.resultIndex || 0];
+    const alternatives=Array.from(result, item=>item.transcript);
+    const transcript=alternatives.find(t=>/^jarvis\b/.test(normalizeCommand(t))) || alternatives[0];
+    $("command").value=transcript;
+    $("status").textContent="Ouvi: " + transcript;
+    command(transcript);
+  };
+  recognition.onerror=e=>{
+    $("status").textContent="Voz indisponível (" + e.error + "). Use o microfone do teclado no campo de comando.";
+    $("command").focus();
+  };
   recognition.onend=()=>{recognition=null;$("mic").textContent="Falar com JARVIS";};
   try { recognition.start(); $("mic").textContent="Parar microfone"; $("status").textContent="Ouvindo…"; }
   catch { recognition=null; $("status").textContent="Microfone indisponível."; }
