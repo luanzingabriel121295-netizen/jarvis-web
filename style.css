@@ -21,3 +21,9 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#4ad3ff}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #mic{margin:12px 0;width:100%}#authError{color:#ffba9d;margin-top:10px}
 footer{text-align:center;margin-top:24px}[hidden]{display:none!important}
+.mode-badge{display:inline-block;padding:5px 12px;border:1px solid #355367;border-radius:20px;color:#82deff;font-size:12px}
+.panel,.light{box-shadow:0 6px 24px #0002}
+button{min-height:44px;transition:background .15s,border-color .15s}
+button:active{background:#245069}
+input,select{font-size:16px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

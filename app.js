@@ -45,6 +45,7 @@ function disconnectBridge() {
   $("disconnect").hidden = true;
   $("pairForm").hidden = false;
   $("connectionStatus").textContent = "Desconectado.";
+  $("lightMode").textContent = "Modo simulado";
 }
 $("pairForm").onsubmit = async e => {
   e.preventDefault();
@@ -56,6 +57,7 @@ $("pairForm").onsubmit = async e => {
     bridge = {url:url.origin, token:$("pairToken").value.trim()};
     const data = await bridgeRequest("/v1/status");
     syncLights(data.lights);
+    $("lightMode").textContent = data.lighting_mode === "real" ? "Home Assistant · Luzes reais" : "Modo simulado";
     $("pairToken").value = "";
     $("pairForm").hidden = true;
     $("disconnect").hidden = false;
@@ -76,7 +78,7 @@ function syncLights(values) {
   if (!values) return;
   lights.forEach(l => {
     const v = values[normalize(l.name)];
-    if (v) { l.on=v.on; l.color=colors[v.color] || l.color; l.brightness=v.brightness; }
+    if (v) { l.on=v.on; l.color=colors[v.color] || l.color; l.brightness=v.brightness; l.available=v.available !== false; }
   });
   render();
 }
@@ -125,6 +127,8 @@ function render() {
     card.querySelector("strong").textContent=light.name;
     const toggle=card.querySelector("input[type=checkbox]"), select=card.querySelector("select"), range=card.querySelector("input[type=range]");
     toggle.checked=light.on;
+    toggle.disabled=light.available === false;
+    select.disabled=range.disabled=light.available === false;
     Object.entries(colors).forEach(([name,value])=>select.add(new Option(name,value)));
     select.value=light.color; range.value=light.brightness;
     toggle.onchange=()=>{light.on=toggle.checked; if (bridge) sendLight(light);};
@@ -151,10 +155,23 @@ const scenes = {
   off: {color:"#249dff", brightness:0, on:false, label:"Apagar tudo"}
 };
 document.querySelectorAll("[data-scene]").forEach(button => {
-  button.onclick = () => {
+  button.onclick = async () => {
     if (!unlocked) return;
     const scene = scenes[button.dataset.scene];
     if (!scene) return;
+    if (bridge) {
+      button.disabled=true;
+      try {
+        for (const light of lights) {
+          if (light.available === false) continue;
+          light.on=scene.on;
+          if (scene.on) { light.color=scene.color; light.brightness=scene.brightness; }
+          await sendLight(light);
+        }
+        render();
+      } finally { button.disabled=false; }
+      return;
+    }
     lights.forEach(light => {
       light.on = scene.on;
       if (scene.on) { light.color = scene.color; light.brightness = scene.brightness; }
